@@ -1,0 +1,16 @@
+# Databricks: estado local do bundle
+.databricks/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Editores e sistema operacional
+.vscode/
+.idea/
+.DS_Store
+
+# Segredos
+.env
+*.pem
