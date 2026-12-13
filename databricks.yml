@@ -1,0 +1,64 @@
+# Bundle do lakehouse-cotacoes: Job diario FRED -> Bronze -> Silver -> Gold.
+#
+# Comandos (o workspace vem do perfil da CLI, nunca deste arquivo):
+#   databricks bundle validate             # confere a configuracao
+#   databricks bundle deploy               # implanta no alvo (padrao: dev)
+#   databricks bundle run pipeline_cotacoes  # roda o Job agora
+#
+# Para producao, acrescente -t prod aos comandos.
+
+bundle:
+  name: lakehouse_cotacoes
+
+# Recursos (Jobs) ficam em arquivos separados
+include:
+  - resources/*.yml
+
+# Catalogo do Unity Catalog repassado como parametro aos notebooks
+variables:
+  catalogo:
+    description: Catalogo do Unity Catalog onde ficam os schemas bronze, silver e gold
+    default: lakehouse_cotacoes
+
+targets:
+  # Desenvolvimento: Job com prefixo [dev usuario] e agenda pausada
+  dev:
+    mode: development
+    default: true
+
+  # Producao: pasta fixa por usuario e permissao de gestao para quem implanta
+  prod:
+    mode: production
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    permissions:
+      - user_name: ${workspace.current_user.userName}
+        level: CAN_MANAGE
+    # Producao so implanta a partir da main (deploy de outra branch e recusado)
+    git:
+      branch: main
+    # Producao roda o codigo da main no GitHub, nao os arquivos enviados pelo deploy
+    resources:
+      jobs:
+        pipeline_cotacoes:
+          git_source:
+            git_url: ${bundle.git.origin_url}
+            git_provider: gitHub
+            git_branch: main
+          tasks:
+            - task_key: ingestao_api
+              notebook_task:
+                notebook_path: src/01_ingestao_api
+                source: GIT
+            - task_key: bronze
+              notebook_task:
+                notebook_path: src/02_bronze
+                source: GIT
+            - task_key: silver
+              notebook_task:
+                notebook_path: src/03_silver
+                source: GIT
+            - task_key: gold
+              notebook_task:
+                notebook_path: src/04_gold
+                source: GIT

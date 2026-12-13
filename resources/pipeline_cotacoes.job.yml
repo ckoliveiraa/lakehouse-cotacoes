@@ -1,0 +1,54 @@
+resources:
+  jobs:
+    pipeline_cotacoes:
+      name: pipeline_cotacoes_diario
+      description: FRED → landing → Bronze → Silver (com quarentena) → Gold
+
+      # Uma execucao por vez: duas cargas juntas disputariam o checkpoint e o MERGE
+      max_concurrent_runs: 1
+
+      # Todo dia as 9h de Brasilia, depois da publicacao da FRED
+      schedule:
+        quartz_cron_expression: "0 0 9 * * ?"
+        timezone_id: America/Sao_Paulo
+
+      # Avisa quem implantou quando alguma tarefa falha
+      email_notifications:
+        on_failure:
+          - ${workspace.current_user.userName}
+
+      # O catalogo chega a todos os notebooks pelo widget "catalogo"
+      parameters:
+        - name: catalogo
+          default: ${var.catalogo}
+
+      # Sem cluster declarado: todas as tarefas rodam em serverless
+      tasks:
+        # Retry seguro: a ingestao pede so os dias depois da ultima data da Bronze
+        # e grava arquivos novos com data e hora no nome, sem sobrescrever nada
+        - task_key: ingestao_api
+          notebook_task:
+            notebook_path: ../src/01_ingestao_api.py
+          max_retries: 1
+          min_retry_interval_millis: 60000
+
+        # Auto Loader le so os arquivos novos da landing e acrescenta na Bronze
+        - task_key: bronze
+          depends_on:
+            - task_key: ingestao_api
+          notebook_task:
+            notebook_path: ../src/02_bronze.py
+
+        # Tipa, confere, separa a quarentena e faz MERGE sem duplicatas
+        - task_key: silver
+          depends_on:
+            - task_key: bronze
+          notebook_task:
+            notebook_path: ../src/03_silver.py
+
+        # Recalcula as tabelas de negocio inteiras a partir da Silver
+        - task_key: gold
+          depends_on:
+            - task_key: silver
+          notebook_task:
+            notebook_path: ../src/04_gold.py
